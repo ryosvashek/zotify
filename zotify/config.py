@@ -794,6 +794,7 @@ class Zotify:
     LEGACY_API_ENDOINTS     : bool                      = True
     FORCE_LIBRE_METADATA    : bool                      = False
     ALLOW_LIBRE_BULK        : bool                      = True
+    LIBRE_BULK_LIMIT        : int                       = 1000
     
     # STATIC AFTER BOOT
     CONFIG                  : Config                    = Config
@@ -937,6 +938,17 @@ class Zotify:
     
     @classmethod
     def invoke_libre_bulk_md(cls, ContClass: type, uris: list[str]) -> list[dict[str, str | int | dict] | None]:
+        # extended-metadata rejects request bodies over ~128 KiB with Status 413 (measured: 2978 URIs pass, 2979 fail)
+        uris = list(uris)
+        resps = []
+        for i in range(0, len(uris), cls.LIBRE_BULK_LIMIT):
+            batch_resps = cls._invoke_libre_bulk_md_batch(ContClass, uris[i:i + cls.LIBRE_BULK_LIMIT])
+            if not batch_resps: return {} # a failed batch fails the whole call, caller falls back to per-item fetching
+            resps.extend(batch_resps)
+        return resps
+    
+    @classmethod
+    def _invoke_libre_bulk_md_batch(cls, ContClass: type, uris: list[str]) -> list[dict[str, str | int | dict] | None]:
         api_retry = 0
         while api_retry <= cls.CONFIG.get_retry_attempts():
             if api_retry:
